@@ -1,0 +1,9 @@
+# PDF 텍스트 추출 결과 (필요 시 _tools 스크립트로 재생성)
+_out/
+
+# OS / 편집기
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+*~
