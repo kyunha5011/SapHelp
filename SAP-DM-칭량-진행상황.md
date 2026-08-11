@@ -243,6 +243,70 @@ outp. type MMIM_MATDOC_GDSMVMT_ESOA, BuPa .
 > 추가 메모: `Print via Output Control` 이 체크되어야 goods movement가 DM으로 전기된다 (p.42).
 > Consolidated 모드에서만 `API_MATERIAL_STOCK_SRV` 기술 서비스 활성화가 필요하다 — **우리는 Individual이라 불필요.**
 
+#### 🔍 근본 원인 규명 (2026-08-11 세션 2)
+
+`SAP_COM_0263` 설정 자체는 **전부 정상**이었다. 실제 원인은 **플랜트 BP 미완성**이다.
+
+**검증된 정상 항목 (재확인 불필요)**
+
+| 항목 | 값 |
+|---|---|
+| Arrangement Editing Status / Outbound Service Status | Active / **Active** |
+| Host Name | `api.test.us20.dmc.cloud.sap` — 문서 p.9 규칙과 일치 (아래 참조) |
+| Path | `/internal/ws?X-Identity-Zone-Subdomain=cloud-platform-integration-partner-p300005-qhzagpq9` |
+| Logical System / Business System | `DMTESTSYS` / `DM_TEST_SYS` |
+| Users for Inbound | `DM_COM_USER` (User ID and Password) |
+| Users for Outbound | `sb-da3d1273-...\|dmc-services-**quality**!b257` (서비스 키 clientid) |
+| Additional Properties | Plant `LB01`, Movement Type `311` |
+| Communication System → Business Partners 탭 | BP **`100050`** "Plant LB01 as Business Partner" 등록됨 |
+
+> **API 호스트 규칙** (`execution_S4CloudPublic_EWM_Troubleshooting_Ex_Keep.pdf` p.9):
+> `https://api.<datacenter>.dmc.cloud.sap` = **production**
+> `https://api.test.<datacenter>.dmc.cloud.sap` = **quality**
+> → `api.test.us20...` 는 `us20-quality` 테넌트에 대응하는 **정상값**이다. `test`라는 단어에 속지 말 것.
+> Host Name은 서비스 키의 **`public-api-endpoint`** 값을 넣는 자리다 (p.9~10).
+
+**🔴 실제 원인: BP `100050`의 `Roles`가 비어 있음**
+
+`Manage Business Partner Master Data`에서 확인 결과 **Business Partner Role이 0건**.
+주소도 `Country/Region: South Korea (KR)` 외 Street·City·Postal Code가 모두 공란.
+
+플랜트 BP는 **3단계**가 모두 필요한데, 3번만 되어 있었다:
+
+| 단계 | 상태 |
+|---|---|
+| 1. BP 생성 + **Customer 역할** 부여 | 🔴 **역할 없음** ← 근본 원인 |
+| 2. **플랜트 LB01 ↔ BP 할당** (`Define Shipping Data for Plants`) | 🔴 미확인/미설정 (1이 안 되면 불가) |
+| 3. Communication System `Business Partners` 탭에 BP 추가 | ✅ 완료 |
+
+**연쇄 구조:**
+```
+Customer 역할 없음 → 고객번호 미존재 → Define Shipping Data for Plants의
+"Customer No Plant"에 입력 불가 → 플랜트↔BP 연결 없음 → 311 전기 시
+수신자 BP 도출 실패 → "BuPa ." 공란 → Role·Recipient 공란
+→ "No active outbound service"
+```
+
+**조치 순서**
+
+1. **주소 보완** — Customer 역할 추가 시 City 등이 필수로 요구될 가능성이 높다
+2. **Customer 역할 추가** — `Manage Business Partner Master Data` → BP 100050 → `Roles` → Edit
+   - **`FLCU01` Customer** 가 핵심 (`Customer No Plant`가 고객번호를 요구하므로)
+   - Sales Area 데이터(Sales Org / Distribution Channel / Division)가 함께 요구될 수 있음
+   - `FLCU00` Customer (Fin. Accounting)는 Company Code 데이터 필요
+   - ⚠️ 최소 요건 조합은 문서에 없음. 저장 시 시스템 메시지를 따를 것
+3. **플랜트에 할당** — `Manage Your Solution` → `Configure Your Solution` →
+   **`Define Shipping Data for Plants`** 검색 → `Plnt`에서 `LB01` 더블클릭 →
+   `Detailed information` → **`Customer No Plant`** 에 고객번호 입력 → Save
+   > 이 구성 오브젝트는 SAP Help에서 Brazil(Business Place) 섹션에 색인돼 있으나
+   > **브라질 전용이 아니라 범용**이다. Public Edition에서 플랜트↔BP를 잇는 표준 수단.
+   > 현재 `Partner Demo **Customizing** GVA/100` 클라이언트이므로 구성 변경 가능.
+4. **311 신규 전기** (`Retry` 아님 — Output 결정은 전기 시점에 확정됨)
+5. **성공 판정**: Output Management의 `Role`·`Recipient` 컬럼이 채워지고
+   Status가 `Successful` → DM `Manage Floor Stocks`에 재고 + Inventory ID·Batch Number 생성
+
+> 💡 BP는 **기존 100050을 고쳐 쓸 것**. 새로 만들면 Communication System 등록도 다시 해야 한다.
+
 #### 다른 마스터데이터도 각각 Communication Arrangement가 필요하다 (p.3)
 
 | 대상 | Communication Scenario |
@@ -408,13 +472,17 @@ CPI 패키지 배포는 **불필요**하다 (Public Edition은 직접 통합).
 
 | # | 작업 | 상태 |
 |---|---|---|
-| 1 | BTP DM 서브어카운트에 Service Instance + Service Key 생성 | ⬜ |
-| 2 | S/4HANA Cloud에 Communication User 생성 | ⬜ |
-| 3 | S/4HANA Cloud에 Communication System 생성 + **Business Partner 할당** | ⬜ |
-| 4 | **`SAP_COM_0263`** Communication Arrangement 생성, Outbound Service **Active** 확인 | ⬜ |
-| 5 | **`Output Parameter Determination`** 에 `MMIM_MATDOC_GDSMVMT_ESOA` 룰 추가 후 **Activate** | ⬜ |
-| 6 | 311 재전기하여 DM에 floor stock 생성 확인 | ⬜ |
-| 7 | 자재/BOM/오더용 나머지 Communication Arrangement (`SAP_COM_0009` 등) | ⬜ |
+| 1 | BTP DM 서브어카운트에 Service Instance + Service Key 생성 | ✅ (clientid 확인됨) |
+| 2 | S/4HANA Cloud에 Communication User 생성 | ✅ `DM_COM_USER` |
+| 3 | S/4HANA Cloud에 Communication System 생성 | ✅ `DM_TEST_SYS` |
+| 4 | **`SAP_COM_0263`** Arrangement, Outbound Service **Active** | ✅ 확인 완료 |
+| 5 | Communication System `Business Partners` 탭에 BP 추가 | ✅ BP `100050` |
+| **6** | **BP `100050`에 주소 보완 + Customer 역할(`FLCU01`) 추가** | 🔴 **← 여기서 막힘** |
+| **7** | **`Define Shipping Data for Plants` → LB01의 `Customer No Plant`에 할당** | 🔴 |
+| 8 | 311 신규 전기 → `Role`·`Recipient` 채워지는지 확인 | ⬜ |
+| 9 | DM `Manage Floor Stocks`에 재고 생성 확인 | ⬜ |
+| 10 | `Output Parameter Determination` 룰 재확인 (필요 시) | ⬜ |
+| 11 | 자재/BOM/오더용 나머지 Communication Arrangement (`SAP_COM_0009` 등) | ⬜ |
 
 ### 🟡 트랙 C — Inventory ID 배치+seq
 
@@ -428,12 +496,13 @@ CPI 패키지 배포는 **불필요**하다 (Public Edition은 직접 통합).
 
 ## 6. 다음 세션 시작 시 할 일
 
-1. **S/4HANA Cloud `Communication Arrangements` 앱에서 `SAP_COM_0263` 존재/활성 여부 확인** ← 최우선
-   → 없으면 이슈 2의 해결 절차 A·B 수행 후 311 재전기
-2. **`Manage Collaboration Links`** 에서 `COLLABORATION_GOODS_ISSUE_CONFIRMATION` → `GOODS_ISSUE_CONFIRMATION` 매핑 확인 (칭량 필수 전제조건)
-3. **중량계 설비의 OPC UA 서버 지원 여부 확인** → 트랙 A 착수
-4. **"열린 질문 1"(배치+seq가 하드 요구사항인가) 업무 확인** → 트랙 C 필요 여부 결정
-5. (참고) `Integration Message Dashboard` 로 메시지 흐름 모니터링
+1. **BP `100050`에 주소 보완 + Customer 역할(`FLCU01`) 추가** ← 최우선 (이슈 2의 근본 원인)
+2. **`Define Shipping Data for Plants`에서 LB01의 `Customer No Plant`에 할당** → **311 신규 전기**
+   → Output Management의 `Role`·`Recipient` 컬럼이 채워지면 성공
+3. **`Manage Collaboration Links`** 에서 `COLLABORATION_GOODS_ISSUE_CONFIRMATION` → `GOODS_ISSUE_CONFIRMATION` 매핑 확인 (칭량 필수 전제조건)
+4. **중량계 설비의 OPC UA 서버 지원 여부 확인** → 트랙 A 착수 (트랙 B와 무관하게 진행 가능)
+5. **"열린 질문 1"(배치+seq가 하드 요구사항인가) 업무 확인** → 트랙 C 필요 여부 결정
+6. (참고) `Integration Message Dashboard` 로 메시지 흐름 모니터링
 
 ---
 
@@ -503,6 +572,8 @@ cd C:\SAP\workspace\docs\Home
 
 ## 변경 이력
 
-- **2026-08-11 (세션 2):** 311 이전전기 실패 원인을 `SAP_COM_0263` 미설정으로 특정.
+- **2026-08-11 (세션 2-2):** `SAP_COM_0263` 설정은 전부 정상임을 확인. 실제 근본 원인은
+  **플랜트 BP `100050`의 Customer 역할 누락**으로 규명. API 호스트 `api.test.*` 가 quality 정상값임도 확인.
+- **2026-08-11 (세션 2):** 311 이전전기 실패 원인을 `SAP_COM_0263` 계열로 특정.
   Public Edition이 IDoc/CPI를 쓰지 않는다는 사실 확인 → 이슈 1 우선순위 강등, Inventory ID A안 폐기.
 - **2026-08-11 (세션 1):** 최초 작성.
