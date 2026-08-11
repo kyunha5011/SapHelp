@@ -134,7 +134,17 @@ Production Connector(on Windows)가 지원하는 shop floor system 타입:
 
 ## 4. 미해결 이슈
 
-### 🔴 이슈 1 — `Manage Integration Workflows` 앱 오류 (원인 특정 완료)
+### ⚪ 이슈 1 — `Manage Integration Workflows` 앱 오류 (우선순위 낮음으로 재평가)
+
+> **2026-08-11 정정:** 이 앱과 `INVCON02/03`은 **IDoc + SAP Cloud Integration 기반 시나리오용**이다.
+> 우리 랜드스케이프(**S/4HANA Cloud Public Edition**)는 **IDoc도 CPI도 사용하지 않고 DM과 직접 통합**된다.
+> > "Unlike with the integration to SAP ERP or SAP S/4HANA, **no IDocs or SAP Cloud Integration are used**
+> > for the integration to SAP S/4HANA Cloud Public Edition. The SAP Digital Manufacturing for execution
+> > system is **directly integrated** with SAP S/4HANA Cloud Public Edition."
+> > — `execution_S4CloudPublic_EWM_Troubleshooting_Ex_Keep.pdf` p.42
+>
+> 따라서 이 앱 오류는 **우리 통합의 차단 요인이 아니다.** 아래 내용은 참고용으로만 남긴다.
+> 실제 통합 차단 요인은 **이슈 2 (`SAP_COM_0263`)** 이다.
 
 **증상:** `INVCON02`, `INVCON03` 둘 다 열 때 동일 에러
 ```
@@ -172,16 +182,94 @@ JSON 대신 `text/html`(로그인/에러 페이지)이 반환되어 파싱에 �
 
 > 별도로 `CPI_DESTINATION_IFLMAP` 이라는 다른 destination도 존재하므로 혼동 주의.
 
-### 🔴 이슈 2 — S/4HANA ↔ DM 데이터 파이프 미개통 의심
+### 🔴 이슈 2 — S/4HANA Cloud Communication Arrangement 미설정 ★ 실제 차단 요인
 
-- `Manage Storage Locations` **0건** (Plant LB01)
-- 저장위치는 **독립 복제 대상이 아님**. ERP에서 전송되는 **자재(material)/오더(order)에 저장위치 데이터가 실려 있으면 DM이 자동 생성**한다.
-  수동 생성도 가능하나 **양쪽 코드가 동일해야** 매핑된다.
-  이 두 경로로 만들어진 저장위치는 DM이 **ERP-managed 또는 local** 로 간주 (EWM-managed 아님).
-  > 출처: `04. Manufacturing Master Data Management.pdf` p.65
+**증상 (2026-08-11 재현):** S/4HANA Cloud에서 **311 이전전기** 후 Output이 생성되었으나 DM으로 전달 실패.
+Material Document `4900000028 / 2026 / 0001`, 자재 `Lotte Raw Material 02 (LTB-RM-02)`, 7.000 KG
 
-- 이슈 1과 합쳐 보면 **"DM 쪽 스위치는 켜졌으나 CPI 파이프가 아직 안 뚫린 상태"** 로 추정됨.
-- **확인 방법:** `Integration Message Dashboard` 앱 → 메시지가 아예 없으면 미개통 / `Failed`가 쌓였으면 개통 후 오류
+```
+No active outbound service for appl. obj. 490000002820260001,
+outp. type MMIM_MATDOC_GDSMVMT_ESOA, BuPa .
+```
+
+**원인:** **`SAP_COM_0263` (Material Document Outbound Notification Integration)** Communication Arrangement가
+없거나 Outbound Service가 비활성. 메시지 끝의 **`BuPa .` 가 비어 있는 것**은 통신 시스템에
+**Business Partner 미할당** 정황.
+
+> 출처: `execution_S4CloudPublic_EWM_Troubleshooting_Ex_Keep.pdf` p.16~18, p.42~44
+
+**311은 올바른 선택이다.** Individual 모드의 지원 goods movement type (p.43):
+
+| 방향 | Movement Type | 시나리오 |
+|---|---|---|
+| **Inbound (S/4 → DM)** | **311** | **Floor stock receipt** ← 지금 하려는 것 |
+| Outbound (DM → S/4) | 261 | Floor stock consumption |
+| Outbound (DM → S/4) | 312 | Floor stock return |
+
+> 311 전기 시 S/4가 `MMIM_MATDOC_GDSMVMT_ESOA` 아웃바운드 메시지를 트리거하고,
+> DM의 production storage location에 floor stock이 생성되며 **Inventory ID가 함께 생성**된다.
+> 배치관리 자재면 **Batch Number도 함께 생성·표시**된다. (p.44)
+
+#### 해결 절차
+
+**전제조건**
+- S/4HANA Cloud에서 `SAP_BR_ADMINISTRATOR` 역할 보유
+- BTP Cockpit의 DM 서브어카운트에 **Service Instance + Service Key** 생성
+- S/4HANA Cloud에 **Communication User** 생성
+- S/4HANA Cloud에 **Communication System** 생성
+- **Communication System에 Business Partner 할당** ← `BuPa .` 공란 관련
+
+**A. Communication Arrangement 생성** (`Communication Arrangements` 앱)
+1. `New` → 시나리오 **`SAP_COM_0263`** (Material Document Outbound Notification Integration) 선택
+2. `Arrangement Name` 자동 입력됨 → `Create`
+3. `Common Data` → 앞서 만든 `Communication System` 선택
+4. **`Outbound Services` → `Service Status` 가 `Active` 인지 확인** ← 에러 메시지가 가리키는 지점
+5. `Material Document – Receive Notification` 서비스의 **`Path`** 입력:
+   `/internal/ws?X-Identity-Zone-Subdomain=<subdomain>`
+6. `Additional Properties` → **플랜트 번호(LB01)** 와 **movement type(311)** 입력
+7. `Save`
+
+**B. Output Parameter Determination 설정** (`Output Parameter Determination` 앱)
+1. `Select Business Rules` → `Show Rules For` = **`Goods Movement`**, `Determination Step` = **`Output Type`**
+2. `Maintain Business Rules` → `Edit`
+3. `Table Contents` → `Insert New Row`
+4. `Output Type` → `Direct Value Input` → **`MMIM_MATDOC_GDSMVMT_ESOA`** (Goods Movement ESOA) 선택
+5. 해당 행에 `Direct Value Input` 으로 설정:
+   - **`Print Active` = `X(Yes)`**
+   - `Plant` = 연동 대상 플랜트
+   - **`Movement Type` = `311`**
+6. 행 선택 후 **`Activate`**
+
+> 추가 메모: `Print via Output Control` 이 체크되어야 goods movement가 DM으로 전기된다 (p.42).
+> Consolidated 모드에서만 `API_MATERIAL_STOCK_SRV` 기술 서비스 활성화가 필요하다 — **우리는 Individual이라 불필요.**
+
+#### 다른 마스터데이터도 각각 Communication Arrangement가 필요하다 (p.3)
+
+| 대상 | Communication Scenario |
+|---|---|
+| Material(자재) | `SAP_COM_0009` |
+| Material classification | `SAP_COM_0163`, `SAP_COM_0309` |
+| BOM | `SAP_COM_0105` |
+| **Goods movement** | **`SAP_COM_0263`** ← 지금 필요 |
+| Batch number | `SAP_COM_0337` |
+| Recipe / routing / production version | `SAP_COM_0519` |
+| Process and production order | `SAP_COM_0522` |
+| Material stock | `SAP_COM_0164` |
+| Quality inspection / Inspection lot / QM defect codes | `SAP_COM_0318` / `SAP_COM_0110` / `SAP_COM_0153` |
+
+> 완전한 자재 복제에는 **`SAP_COM_0009` + `SAP_COM_0163` + `SAP_COM_0309` 3개 모두** 필요하다 (p.11).
+
+### 🟡 이슈 2-1 — 저장위치 0건
+
+`Manage Storage Locations` 0건 (Plant LB01). 저장위치는 **독립 복제 대상이 아니며**,
+ERP에서 전송되는 **자재/오더에 저장위치 데이터가 실려 있으면 DM이 자동 생성**한다.
+수동 생성도 가능하나 **양쪽 코드가 동일해야** 매핑된다.
+이 두 경로로 생성된 저장위치는 DM이 **ERP-managed 또는 local** 로 간주 (EWM-managed 아님).
+> 출처: `04. Manufacturing Master Data Management.pdf` p.65
+
+→ 이슈 2의 Communication Arrangement들이 설정되면 자연히 해소될 가능성이 높다.
+
+**확인 방법:** `Integration Message Dashboard` 앱 → 메시지 유무 및 `Failed` 상태 확인
 
 ### 🟡 이슈 3 — Inventory ID = `배치 + seq` 구현 방안 미확정
 
@@ -208,8 +296,15 @@ JSON 대신 `text/html`(로그인/에러 페이지)이 반환되어 파싱에 �
 
 | 안 | 방법 | 조건 |
 |---|---|---|
-| **A (정공법)** | **`INVCON03` Custom XSLT** — `Manage Integration Workflows`에서 지정. 인바운드 IDoc 페이로드에 **배치번호가 포함**되므로 XSLT로 배치+seq 조합 가능 | **이슈 1 해결 선행 필수** |
-| **B (유력 대안)** | 칭량 후 **`/inventories`, `/inventories/bulkCreate` API**로 소분 재고 생성 시 **inventory ID 직접 지정** | `Third-Party Inventory Management: NO` 때문에 **DMC origin만** 가능. ERP origin 필요 시 스위치 변경 |
+| ~~A~~ | ~~`INVCON03` Custom XSLT~~ | ❌ **2026-08-11 폐기.** INVCON02/03은 **IDoc 기반**이며 S/4HANA Cloud Public Edition은 IDoc을 쓰지 않는다 (이슈 1 참조). 이 랜드스케이프에서는 무의미 |
+| **B (사실상 유일)** | 칭량 후 **`/inventories`, `/inventories/bulkCreate` API**로 소분 재고 생성 시 **inventory ID 직접 지정** | `Third-Party Inventory Management: NO` 때문에 **DMC origin만** 가능. ERP origin 필요 시 스위치 변경 |
+
+> ⚠️ **A안 폐기로 선택지가 B안 하나로 줄었다.** 아래 "열린 질문 1"의 답이 NO라면 커스텀 개발 자체가 불필요해지므로,
+> **B안 착수 전에 업무 확인을 먼저 하는 것이 비용 대비 유리하다.**
+>
+> 참고: 311 전기가 정상 동작하면 DM이 **Inventory ID와 Batch Number를 자동 생성**한다
+> (`execution_S4CloudPublic_EWM_Troubleshooting_Ex_Keep.pdf` p.44).
+> 이때 Inventory ID는 `Manage Next Numbers`의 `Inventory Receipt` 패턴을 따르며, 배치는 **별도 필드**로 보유한다.
 
 > **참고 (Inventory ID 생성 규칙, `05. Manufacturing Execution.pdf` p.43):**
 > - ERP에서 재고 전송 → `Inventory Receipt` 패턴 (또는 INVCON03 Custom XSLT)
@@ -306,15 +401,25 @@ JSON 대신 `text/html`(로그인/에러 페이지)이 반환되어 파싱에 �
 > ⚠️ Production Connector는 **하나의 DM 테넌트에만** 연결된다.
 > ⚠️ Production Connector 설치 가이드 / `Pre-configurations and Configurations` 챕터는 **현재 보유 PDF에 없음** — 별도 확보 필요.
 
-### 🔴 트랙 B — S/4HANA ↔ DM 통합 (막힘)
+### 🟠 트랙 B — S/4HANA Cloud ↔ DM 통합 (원인 특정 완료, 해결 가능)
 
-이슈 1 + 이슈 2. `CPI_DESTINATION_TMN` 부터 시작.
-파트너 데모/Quality 환경이라 **CPI 연동 자체가 미구성**일 가능성이 높다.
-그렇다면 **CPI 패키지 배포 + Communication Arrangement 설정**을 포함하는 별도 프로젝트 규모가 된다.
+이슈 2. **S/4HANA Cloud 측 Communication Arrangement 설정**이 전부다.
+CPI 패키지 배포는 **불필요**하다 (Public Edition은 직접 통합).
 
-### 🟡 트랙 C — Inventory ID 배치+seq (트랙 B에 종속)
+| # | 작업 | 상태 |
+|---|---|---|
+| 1 | BTP DM 서브어카운트에 Service Instance + Service Key 생성 | ⬜ |
+| 2 | S/4HANA Cloud에 Communication User 생성 | ⬜ |
+| 3 | S/4HANA Cloud에 Communication System 생성 + **Business Partner 할당** | ⬜ |
+| 4 | **`SAP_COM_0263`** Communication Arrangement 생성, Outbound Service **Active** 확인 | ⬜ |
+| 5 | **`Output Parameter Determination`** 에 `MMIM_MATDOC_GDSMVMT_ESOA` 룰 추가 후 **Activate** | ⬜ |
+| 6 | 311 재전기하여 DM에 floor stock 생성 확인 | ⬜ |
+| 7 | 자재/BOM/오더용 나머지 Communication Arrangement (`SAP_COM_0009` 등) | ⬜ |
 
-이슈 3. A안은 트랙 B 해결 필요. B안(API)은 독립 진행 가능.
+### 🟡 트랙 C — Inventory ID 배치+seq
+
+이슈 3. A안 폐기로 **B안(API)만 남음**. 단, **"열린 질문 1" 업무 확인이 선행되어야 한다** —
+답이 NO면 이 트랙 자체가 불필요하다.
 
 > **트랙 A는 B/C와 무관하게 진행 가능하다.**
 > 칭량 PoC가 목적이라면 **트랙 A 우선, 재고는 로컬 자재(`Material Origin = LOCAL`)로 우회**하는 접근도 검토할 만하다.
@@ -323,11 +428,12 @@ JSON 대신 `text/html`(로그인/에러 페이지)이 반환되어 파싱에 �
 
 ## 6. 다음 세션 시작 시 할 일
 
-1. **BTP Cockpit → Destinations → `CPI_DESTINATION_TMN` 존재 여부 확인** (10초)
-2. **`Integration Message Dashboard`** 열어 메시지 유무/상태 확인 → 트랙 B의 실제 범위 파악
-3. **`Manage Collaboration Links`** 에서 `COLLABORATION_GOODS_ISSUE_CONFIRMATION` → `GOODS_ISSUE_CONFIRMATION` 매핑 확인 (칭량 필수 전제조건)
-4. **중량계 설비의 OPC UA 서버 지원 여부 확인** → 트랙 A 착수
-5. 위 "열린 질문" 3가지 업무 확인
+1. **S/4HANA Cloud `Communication Arrangements` 앱에서 `SAP_COM_0263` 존재/활성 여부 확인** ← 최우선
+   → 없으면 이슈 2의 해결 절차 A·B 수행 후 311 재전기
+2. **`Manage Collaboration Links`** 에서 `COLLABORATION_GOODS_ISSUE_CONFIRMATION` → `GOODS_ISSUE_CONFIRMATION` 매핑 확인 (칭량 필수 전제조건)
+3. **중량계 설비의 OPC UA 서버 지원 여부 확인** → 트랙 A 착수
+4. **"열린 질문 1"(배치+seq가 하드 요구사항인가) 업무 확인** → 트랙 C 필요 여부 결정
+5. (참고) `Integration Message Dashboard` 로 메시지 흐름 모니터링
 
 ---
 
@@ -362,7 +468,10 @@ SAP Digital Manufacturing/
 | 03. Manufacturing Configuration | **p.23~27** | **Manage Next Numbers + 치환 파라미터 전체 목록** |
 | 06. Technical Config | p.61~64 | Manage Business Settings (Integration / Inventory) |
 | 〃 | p.9~10 | Collaboration Links (EWM vs 비-EWM) |
-| Technical_Business_Custom | **p.58~60, 62** | **CPI_DESTINATION_TMN 생성 + P-user 권한** |
+| Technical_Business_Custom | p.58~60, 62 | CPI_DESTINATION_TMN 생성 + P-user 권한 (Public Edition에는 불필요) |
+| **execution_S4CloudPublic_EWM_Troubleshooting_Ex_Keep** | **p.3** | **Communication Scenario 전체 목록 (SAP_COM_xxxx)** |
+| 〃 | **p.16~18** | **SAP_COM_0263 설정 + Output Parameter Determination 절차** |
+| 〃 | **p.42~44** | **Public Edition은 IDoc/CPI 미사용 · Individual 모드 지원 movement type · 311 시나리오** |
 | Cloud Connector | p.54~73 | 서브어카운트 추가, Access Control |
 
 ### PDF 텍스트 추출 도구 (`_tools/`)
@@ -383,7 +492,17 @@ cd C:\SAP\workspace\docs\Home
 
 ---
 
-## 8. 세션 1 요약 한 줄
+## 8. 요약 한 줄
 
 > **칭량은 DM 표준 기능이고, EWM 미통합·Process 플랜트·Weighing Relevant까지 전제조건이 갖춰져 트랙 A(저울 연결)는 즉시 착수 가능하다.
-> 다만 S/4HANA ↔ DM CPI 파이프가 `CPI_DESTINATION_TMN` 누락으로 막혀 있어, 저장위치 확보와 Inventory ID 배치+seq 커스터마이징(트랙 B/C)은 그 해결이 선행되어야 한다.**
+> S/4HANA Cloud Public Edition은 IDoc/CPI 없이 DM과 직접 통합되며, 311 전기가 DM에 도달하지 않는 원인은
+> `SAP_COM_0263` Communication Arrangement 미설정으로 특정됐다 — S/4 측 설정만으로 해결 가능하다.
+> Inventory ID 배치+seq는 IDoc 경로(A안) 폐기로 API 방식(B안)만 남았으며, 업무 요구사항 확인이 선행되어야 한다.**
+
+---
+
+## 변경 이력
+
+- **2026-08-11 (세션 2):** 311 이전전기 실패 원인을 `SAP_COM_0263` 미설정으로 특정.
+  Public Edition이 IDoc/CPI를 쓰지 않는다는 사실 확인 → 이슈 1 우선순위 강등, Inventory ID A안 폐기.
+- **2026-08-11 (세션 1):** 최초 작성.
