@@ -1,0 +1,134 @@
+{
+  "version": "1.0.0",
+  "lastScanned": 1786497806781,
+  "projectRoot": "d:\\SAP\\Help\\SapHelp",
+  "techStack": {
+    "languages": [],
+    "frameworks": [],
+    "packageManager": null,
+    "runtime": null
+  },
+  "build": {
+    "buildCommand": null,
+    "testCommand": null,
+    "lintCommand": null,
+    "devCommand": null,
+    "scripts": {}
+  },
+  "conventions": {
+    "namingStyle": null,
+    "importStyle": null,
+    "testPattern": null,
+    "fileOrganization": null
+  },
+  "structure": {
+    "isMonorepo": false,
+    "workspaces": [],
+    "mainDirectories": [],
+    "gitBranches": {
+      "defaultBranch": "main",
+      "branchingStrategy": null
+    }
+  },
+  "customNotes": [],
+  "directoryMap": {
+    "deliverables": {
+      "path": "deliverables",
+      "purpose": null,
+      "fileCount": 18,
+      "lastAccessed": 1786497806688,
+      "keyFiles": [
+        "01-FitGap-종합.md",
+        "02-기능프로세스-정의서.md",
+        "03-시연시나리오.md",
+        "04-협의필요사항.md",
+        "05-고객제안요청-답변초안.md"
+      ]
+    },
+    "SAP BTP Connectivity": {
+      "path": "SAP BTP Connectivity",
+      "purpose": null,
+      "fileCount": 2,
+      "lastAccessed": 1786497806690,
+      "keyFiles": [
+        "00. connectivity_service.pdf",
+        "00. SAP BTP Connectivity.pdf"
+      ]
+    },
+    "SAP Digital Manufacturing": {
+      "path": "SAP Digital Manufacturing",
+      "purpose": null,
+      "fileCount": 0,
+      "lastAccessed": 1786497806692,
+      "keyFiles": []
+    },
+    "SAP S4HANA Cloud Public Edition": {
+      "path": "SAP S4HANA Cloud Public Edition",
+      "purpose": null,
+      "fileCount": 9,
+      "lastAccessed": 1786497806694,
+      "keyFiles": [
+        "Extensibility in Production Planning and Control_Data Management in Production Planning and Control.pdf",
+        "Manufacturing.pdf",
+        "pMrpDemand-DrivenProductionScheduling.pdf",
+        "PP_TaskDemandMaterial.pdf",
+        "Production Engineering.pdf"
+      ]
+    },
+    "_tools": {
+      "path": "_tools",
+      "purpose": null,
+      "fileCount": 2,
+      "lastAccessed": 1786497806695,
+      "keyFiles": [
+        "Extract-PdfText.ps1",
+        "PdfText.cs"
+      ]
+    }
+  },
+  "hotPaths": [
+    {
+      "path": "SAP Digital Manufacturing",
+      "accessCount": 3,
+      "lastAccessed": 1786511037847,
+      "type": "directory"
+    },
+    {
+      "path": "deliverables\\03-시연시나리오.md",
+      "accessCount": 2,
+      "lastAccessed": 1786518323947,
+      "type": "file"
+    },
+    {
+      "path": "deliverables",
+      "accessCount": 2,
+      "lastAccessed": 1786518435279,
+      "type": "directory"
+    },
+    {
+      "path": "C:\\Users\\DKSYSTEMS\\.claude\\projects\\d--SAP-Help-SapHelp\\d1544c70-0372-49eb-a385-9c48156baced\\tool-results\\b80y6a4zy.txt",
+      "accessCount": 1,
+      "lastAccessed": 1786510989371,
+      "type": "file"
+    },
+    {
+      "path": "C:\\Users\\DKSYSTEMS\\.claude\\projects\\d--SAP-Help-SapHelp\\d1544c70-0372-49eb-a385-9c48156baced\\tool-results\\toolu_013w1XVqq3nUGqujFFp6UcGJ.txt",
+      "accessCount": 1,
+      "lastAccessed": 1786510996989,
+      "type": "file"
+    },
+    {
+      "path": "C:\\Users\\DKSYSTEMS\\.claude\\projects\\d--SAP-Help-SapHelp\\d1544c70-0372-49eb-a385-9c48156baced\\tool-results\\b7lukccjq.txt",
+      "accessCount": 1,
+      "lastAccessed": 1786511065014,
+      "type": "file"
+    },
+    {
+      "path": "deliverables\\13-구현지시-DM확장.md",
+      "accessCount": 1,
+      "lastAccessed": 1786518440358,
+      "type": "file"
+    }
+  ],
+  "userDirectives": []
+}
