@@ -570,8 +570,97 @@ cd C:\SAP\workspace\docs\Home
 
 ---
 
+## 9. 시연 시나리오 검증 현황
+
+> 기준 문서: `lotte-bio/deliverables/03-시연시나리오.md`
+> 시연 일정: 2026-08-21(금) 09:30~11:30
+
+### 장면별 검증 상태
+
+| 장면 | 내용 | 시간 | 검증 상태 | 비고 |
+|---|---|---|---|---|
+| 1 | 생산오더 조회와 표준 조회 범위 | 5분 | ✅ 완료 | `Manage Orders`에서 Batch 컬럼 표시 확인. 배치 `2508001`/`2508002` 정상 |
+| 2 | 동일 배치 오더 통합 조회 (`OrderGroupList` 위젯) | 7분 | ⬜ 위젯 개발 필요 | 커스텀 POD 2.0 위젯 개발 대상 |
+| 3 | 칭량 작업목록과 작업지시서 (Dispatching) | 5분 | 🟡 부분 확인 | 배차 동작은 확인. Auto/수동 Dispatch 설정 보완 필요 (아래 상세) |
+| 4 | 칭량 작업 (저울 연동, 전자서명) | 10분 | ⬜ 미검증 | 다음 세션에서 검증 예정 |
+| 5 | 여러 오더 칭량 Phase 순서화·배차·모니터링 | 5분 | 🟡 부분 확인 | 배차 동작은 확인. 수동 Dispatch 권장 (아래 상세) |
+| 6 | 동시 칭량 배타 통제 (`WeighingExclusiveCheck`) | 5분 | ⬜ 확장 개발 필요 | 커스텀 플러그인 개발 대상 |
+| 7 | 자재투입 | 7분 | ⬜ 미검증 | |
+| 8 | 실적·마감·제품 입고 | 8분 | ⬜ 미검증 | |
+
+### 장면 3·5 Dispatching 상세 — 확인된 사항과 미해결
+
+**확인된 사항**
+
+- `Dispatching and Monitoring` 앱에서 Auto Dispatch 동작 확인
+- **Active Orders** (미래 일자)로 해야 정상 배차됨. 과거 일자 오더는 **Backlog Orders (Past Due Orders)** 선택 필요
+- 배차 시 계단식 Gantt 바 표시 확인
+- `Manage Orders`에서 오더 목록, Work Center, Batch 등 정상 표시
+
+**미해결 사항**
+
+| # | 이슈 | 원인 | 해결 방향 |
+|---|---|---|---|
+| D-1 | **Auto Dispatch 시 올바른 Resource에 배치 안 됨** | Operation Activity의 `Default Resource`가 비어있어서 Resource 목록 순서대로 배치됨 | 아래 D-2 참조. 시연은 수동 Dispatch 권장 |
+| D-2 | **Operation Activity의 Default Resource가 자동으로 안 채워짐** | ERP에서 오더 수신 시 Work Center만 전달. `Manage Work Centers`에서 REO Default 설정해도 Operation Activity에 전파 안 됨 | 수동 설정 또는 다른 경로 추가 조사 필요 |
+| D-3 | **`_1` 중복 Resource** (LBPRD01_1, LBWGH01_1, LBWGH02_1) | ERP Work Center 수신 시 DM에 자동 생성된 중복 Resource | 시연 전 정리 필요 — 불필요 Resource Disable 또는 삭제 |
+| D-4 | **작업시간(Duration) 미설정** | ERP 레시피 Phase에 Standard Values 없음 → Gantt 바가 뭉침 | ERP `Manage Master Recipes` → Phase별 Standard Values 입력 (WEIGH 30분, DISPENSE 20분, PROCESS 60분 권장) |
+| D-5 | **Shift Plan 미설정** | Resource에 Shift 할당 없음 → Gantt에 근무시간 블록 미표시 | `Manage Resources` → Shift Assignment 탭에서 Shift 할당 |
+
+**시연 권장 방식**
+
+- **수동 Dispatch (드래그 & 드롭) 권장** — WEIGH를 LBWGH01로, DISPENSE/PROCESS를 LBPRD01로 직접 배차하면서 설명
+- Auto Dispatch는 Default Resource 문제로 올바른 Resource에 배치 안 되므로, 시연에서는 "이런 기능도 있습니다" 수준으로 언급만
+
+### 오더 현황 (LB01 플랜트, 2026-08-12 기준)
+
+| 배치 | 오더 | 자재 | Release Status | 용도 |
+|---|---|---|---|---|
+| `2508001` | 1000045 | LTB-SF-A | Released | 시연용 O-1 후보 (미래 일자 Aug 14) |
+| `2508001` | 1000046 | LTB-SF-B | Releasable | 시연용 O-2 후보 (미래 일자 Aug 14) |
+| `2508001` | 1000047 | LTB-SF-C | Releasable | 시연용 O-3 후보 (미래 일자 Aug 14) |
+| `2508001` | 1000049 | LTB-SF-A | Released | 테스트용 (과거 일자) |
+| `2508002` | 1000050 | LTB-SF-A | Releasable | Dispatching 테스트용 |
+| `2508002` | 1000051 | LTB-SF-A | Releasable | Dispatching 테스트용 |
+| `2508002` | 1000052 | LTB-SF-A | Releasable | Dispatching 테스트용 (미래 일자, Active Orders 테스트) |
+
+### DM 설정 현황
+
+**Work Center (Manage Work Centers)**
+
+| Work Center | Description | Status | Default Resource (REO) |
+|---|---|---|---|
+| LBPRD01 | Lotte Production Room 1 | Enabled | 미확인 |
+| LBWGH01 | Lotte Weighing Room 1 | Enabled | LBWGH01_1 (REO Default 설정했으나 Operation Activity에 전파 안 됨) |
+| LBWGH02 | Lotte Weighing Room 1 | Enabled | 미확인 |
+
+**Resource (Manage Resources)**
+
+| Resource | Description | Resource Type | Shift Assignment | 비고 |
+|---|---|---|---|---|
+| LBPRD01 | Lotte Production Room 1 | DEFAULT | 미설정 | |
+| LBPRD01_1 | 1 | DEFAULT | 미설정 | 중복 — 정리 대상 |
+| LBWGH01 | Lotte Weighing Room 1 | DEFAULT | 미설정 | |
+| LBWGH01_1 | 1 | DEFAULT | 미설정 | 중복 — ERP Capacity Category 001 |
+| LBWGH02 | Lotte Weighing Room 1 | DEFAULT | 미설정 | |
+
+### 시연 시나리오 검증 TODO (다음 세션)
+
+- [ ] **장면 4 검증**: 칭량 POD 진입 → Weighing Relevant 확인 → 저울 Mock 연동 → 전자서명
+- [ ] **D-4 해결**: ERP 레시피 Phase에 Standard Values(작업시간) 입력
+- [ ] **D-5 해결**: Resource에 Shift Plan 할당
+- [ ] **D-3 정리**: `_1` 중복 Resource 비활성화
+- [ ] **장면 7 검증**: 자재투입 POD → Component Consumption List
+- [ ] **장면 8 검증**: 실적 등록 → 마감 → 제품 입고 (GR)
+
+---
+
 ## 변경 이력
 
+- **2026-08-12 (세션 3):** 시연 시나리오 검증 시작. 장면 1(생산오더 조회) 완료.
+  장면 3·5(Dispatching) 부분 확인 — Auto Dispatch 동작하나 Default Resource 미전파로 올바른 Resource 배치 안 됨.
+  Active Orders(미래 일자)로 해야 정상 배차, Backlog 선택 시에도 동작 확인.
+  시연은 수동 Dispatch 권장. ERP 레시피 Standard Values(작업시간) 미설정 이슈 확인.
 - **2026-08-11 (세션 2-2):** `SAP_COM_0263` 설정은 전부 정상임을 확인. 실제 근본 원인은
   **플랜트 BP `100050`의 Customer 역할 누락**으로 규명. API 호스트 `api.test.*` 가 quality 정상값임도 확인.
 - **2026-08-11 (세션 2):** 311 이전전기 실패 원인을 `SAP_COM_0263` 계열로 특정.
