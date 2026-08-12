@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"cd \\\"d:/SAP/samsung/samsung-bio-poc/projects/lotte-bio/source\\\" && python -c \\\"\\nimport openpyxl\\nwb = openpyxl.load_workbook('Products.xlsx', data_only=True)\\nws = wb['SAPUI5 Export']\\nfo...",
+  "error": "Exit code 1\nTraceback (most recent call last):\r\n  File \"<string>\", line 8, in <module>\r\nUnicodeEncodeError: 'cp949' codec can't encode character '\\u2013' in position 12: illegal multibyte sequence\r\nSG011\tControl Board\tHALB\tL003\t\tProduct\r\nSG013\tFAN BLADE\tHALB\tL003\t\tProduct\r\nSG014\tFAN STAND ASSEMBLY\tHALB\tL003\t\tProduct\r\nSG022\tSensor Module\tHALB\tL003\t\tProduct\r\nSG031\tRIGHT DOOR ASSEMBLY\tHALB\tL002\t\tProduct\r\nSG032\tDOOR SPEAKER\tHALB\tL002\t\tProduct\r\nSG033\tLEFT DOOR ASSEMBLY\tHALB\tL002\t\tProduct\r\nSG034\tServo...",
+  "timestamp": "2026-08-05T01:57:02.212Z",
+  "retry_count": 1
+}
